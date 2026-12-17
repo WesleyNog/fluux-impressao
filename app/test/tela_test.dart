@@ -13,17 +13,26 @@ void main() {
   late List<String> salvos;
   late bool abreComOWindows;
   late int saidas;
+  late StreamController<EstadoDaAtualizacao> atualizacoes;
+  late int pedidosDeAtualizar;
+  late int procuras;
 
   setUp(() {
+    atualizacoes = StreamController<EstadoDaAtualizacao>.broadcast();
+    pedidosDeAtualizar = 0;
+    procuras = 0;
     estados = StreamController<EstadoDoAgente>.broadcast();
     token = null;
     salvos = [];
     abreComOWindows = false;
     saidas = 0;
   });
-  tearDown(() => estados.close());
+  tearDown(() async {
+    await estados.close();
+    await atualizacoes.close();
+  });
 
-  Future<void> montar(WidgetTester tester, {EstadoDoAgente? inicial}) async {
+  Future<void> montar(WidgetTester tester, {EstadoDoAgente? inicial, EstadoDaAtualizacao? atualizacao}) async {
     tester.view.physicalSize = const Size(480, 1100);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -43,6 +52,10 @@ void main() {
         mudarAbrirComOWindows: (v) async => abreComOWindows = v,
         abrirPasta: () {},
         sair: () async => saidas++,
+        atualizacaoInicial: atualizacao,
+        atualizacoes: atualizacao == null ? null : atualizacoes.stream,
+        atualizarAgora: () async => pedidosDeAtualizar++,
+        procurarAtualizacao: () async => procuras++,
         agora: () => agora,
       ),
     ));
@@ -142,5 +155,75 @@ void main() {
     expect(grupoDe(Situacao.semConexao), Grupo.atencao);
     expect(grupoDe(Situacao.tokenRecusado), Grupo.atencao);
     expect(grupoDe(Situacao.desligado), Grupo.parado);
+  });
+
+  group('atualização', () {
+    final atual = Versao.ler('0.2.0')!;
+    final nova = Versao.ler('0.2.1')!;
+
+    testWidgets('em dia: a versão, quando conferiu e o "procurar agora"', (tester) async {
+      await montar(tester,
+          atualizacao: EstadoDaAtualizacao(
+              fase: FaseDaAtualizacao.emDia, atual: atual, conferidaEm: agora.subtract(const Duration(minutes: 3))));
+      expect(find.text('Versão 0.2.0 · em dia, conferido há 3 min'), findsOneWidget);
+      expect(find.text('Atualizar agora'), findsNothing);
+      await tester.tap(find.text('Procurar atualização agora'));
+      expect(procuras, 1);
+    });
+
+    testWidgets('a versão nova aparece com o botão; atualizando, o botão some', (tester) async {
+      await montar(tester,
+          atualizacao: EstadoDaAtualizacao(fase: FaseDaAtualizacao.pronta, atual: atual, nova: nova));
+      expect(find.text('Versão 0.2.1 disponível'), findsOneWidget);
+      expect(find.textContaining('30 minutos sem imprimir'), findsOneWidget);
+      await tester.ensureVisible(find.text('Atualizar agora'));
+      await tester.tap(find.text('Atualizar agora'));
+      expect(pedidosDeAtualizar, 1);
+
+      atualizacoes.add(EstadoDaAtualizacao(fase: FaseDaAtualizacao.instalando, atual: atual, nova: nova));
+      await tester.pump();
+      expect(find.text('Atualizando para a versão 0.2.1'), findsOneWidget);
+      expect(find.text('Atualizar agora'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    });
+
+    testWidgets('o instalador que não abriu mostra o motivo e devolve o botão', (tester) async {
+      await montar(tester,
+          atualizacao: EstadoDaAtualizacao(
+              fase: FaseDaAtualizacao.pronta, atual: atual, nova: nova, erro: 'não consegui abrir o instalador (x)'));
+      expect(find.text('não consegui abrir o instalador (x)'), findsOneWidget);
+      expect(find.text('Atualizar agora'), findsOneWidget);
+    });
+
+    testWidgets('baixando mostra o andamento; a falha da procura, o motivo', (tester) async {
+      await montar(tester,
+          atualizacao: EstadoDaAtualizacao(
+              fase: FaseDaAtualizacao.baixando, atual: atual, nova: nova, recebidos: 450, total: 1000));
+      expect(find.text('Versão 0.2.0 · baixando a 0.2.1 (45%)'), findsOneWidget);
+      atualizacoes.add(EstadoDaAtualizacao(
+          fase: FaseDaAtualizacao.falhou, atual: atual, erro: 'sem conexão com o GitHub (rede)'));
+      await tester.pump();
+      expect(find.text('Versão 0.2.0 · não consegui procurar atualização'), findsOneWidget);
+      expect(find.text('sem conexão com o GitHub (rede)'), findsOneWidget);
+      expect(find.text('Procurar atualização agora'), findsOneWidget);
+    });
+
+    testWidgets('na volta da atualização, o recado aparece e fecha', (tester) async {
+      await montar(tester,
+          atualizacao: EstadoDaAtualizacao(
+              fase: FaseDaAtualizacao.aguardando, atual: atual, aviso: 'Atualizado para a versão 0.2.0'));
+      expect(find.text('Atualizado para a versão 0.2.0'), findsOneWidget);
+      await tester.tap(find.byTooltip('Fechar'));
+      await tester.pump();
+      expect(find.text('Atualizado para a versão 0.2.0'), findsNothing);
+    });
+
+    testWidgets('a versão de desenvolvimento não oferece nada', (tester) async {
+      await montar(tester,
+          atualizacao: EstadoDaAtualizacao(
+              fase: FaseDaAtualizacao.desativada, atual: Versao.ler('0.1.0-dev')!, erro: 'versão de desenvolvimento'));
+      expect(find.text('Versão 0.1.0-dev'), findsOneWidget);
+      expect(find.text('Procurar atualização agora'), findsNothing);
+    });
   });
 }

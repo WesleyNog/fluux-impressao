@@ -43,7 +43,9 @@ trocam):
 - `config.json`: o endereço e o token, legível só pelo usuário e pelos administradores;
 - `agente.log`: gira em 1 MB e guarda 5 arquivos;
 - `estado.json`: o estado da última volta (para o suporte);
-- `confirmacoes-pendentes.json`: os "ok" que ainda não chegaram ao Fluux.
+- `confirmacoes-pendentes.json`: os "ok" que ainda não chegaram ao Fluux;
+- `atualizacoes\`: o instalador da versão baixada; `atualizacao.json`, a última tentativa; `instalacao.log`, o log
+  do instalador na última atualização.
 
 O token nunca vai para o log nem para a tela inteiro (só os 4 últimos caracteres).
 
@@ -66,29 +68,57 @@ No Mac o app roda numa caixa de areia: a pasta de dados fica em
 tem de estar dentro de `.../Data/`. O `config.json` para o Fluux falso: `{"url": "http://127.0.0.1:47811", "token":
 "<o token que o script mostra>"}` (`http` só vale com `localhost`/`127.0.0.1`).
 
-## Gerar o instalador do Windows
+## Publicar uma versão (e os agentes se atualizam sozinhos)
 
-O executável do Windows só compila num Windows. Dois caminhos:
+O executável do Windows só compila num Windows: quem compila é o GitHub Actions
+([.github/workflows/windows.yml](.github/workflows/windows.yml)).
 
-1. **GitHub Actions** (precisa do repositório no GitHub): Actions › Windows › Run workflow. O instalador sai como
-   artefato `FluuxImpressao-instalador`.
-2. **Num PC Windows** com o Flutter 3.41.4 e o Inno Setup 6:
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
 
-   ```bat
-   cd app && flutter build windows --release
-   cd ..\agente && dart compile exe bin\fluux_impressao.dart -o build\FluuxImpressaoConsole.exe
-   cd .. && "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" instalador\FluuxImpressao.iss
-   ```
+O build roda os testes, gera o instalador, assina o `versao.json` e publica a Release `v0.2.0` com os dois. Os
+agentes instalados conferem a Release mais recente ao abrir e a cada 6 h, só aceitam versão **maior** que a sua e
+**assinada** pela chave do build, e:
 
-   O instalador fica em `instalador\saida\`.
+- se atualizam sozinhos quando ficam 30 min sem imprimir (sem confirmação guardada nem falha na impressora) ou logo ao
+  abrir com o Windows, antes do 1º cupom;
+- ou pelo botão "Atualizar agora" (na janela e no menu do ícone).
 
-O instalador não é assinado: o Windows mostra "O Windows protegeu o computador". Clique em "Mais informações" e em
-"Executar assim mesmo".
+A atualização roda o instalador em silêncio: ele espera o agente fechar (até 40 s), troca os arquivos e abre o agente
+de novo, o novo, ou o antigo se a instalação não terminou. Os cupons que chegarem nesse meio tempo esperam na fila.
+A mesma versão que não entrou não é tentada sozinha de novo por 6 h.
+
+- **Tag com `-`** (`v0.2.0-teste.1`): pré-lançamento. Nenhum agente pega; serve para testar o build.
+- **Voltar atrás:** publique uma versão maior com o conserto (o agente nunca volta para uma versão menor sozinho). Num
+  computador só: baixe o instalador anterior na página de Releases e instale por cima.
+- **O segredo** `FLUUX_IMPRESSAO_CHAVE_DE_ASSINATURA` (Settings › Secrets and variables › Actions) é a semente da
+  chave, gerada uma vez por `dart run tool/gerar_chave.dart <arquivo>`. A chave pública dela está em
+  [agente/lib/src/atualizacao/chave.dart](agente/lib/src/atualizacao/chave.dart). Trocar a chave exige reinstalar à
+  mão em todas as casas. Guarde uma cópia da semente fora do computador (no cofre de senhas) e proteja a conta do
+  GitHub com verificação em duas etapas: quem publica Release com a chave atualiza todos os caixas.
+- **À mão** (Actions › Windows › Run workflow): só o instalador para baixar, como artefato, na versão
+  `0.0.0-teste.<n>`, que se atualiza para a última Release assim que puder.
+
+## Gerar o instalador num PC Windows
+
+Com o Flutter 3.41.4 e o Inno Setup 6 (sem a versão, o agente é `0.1.0-dev` e não se atualiza sozinho):
+
+```bat
+cd app && flutter build windows --release --dart-define=FLUUX_VERSAO=0.2.0
+cd ..\agente && dart compile exe -DFLUUX_VERSAO=0.2.0 bin\fluux_impressao.dart -o build\FluuxImpressaoConsole.exe
+cd .. && "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" /DVersao=0.2.0 instalador\FluuxImpressao.iss
+```
+
+O instalador fica em `instalador\saida\`.
+
+O instalador não é assinado: baixado pelo navegador, o Windows mostra "O Windows protegeu o computador". Clique
+em "Mais informações" e em "Executar assim mesmo". A atualização automática não passa por esse aviso.
 
 ## Instalar no computador do caixa
 
 1. No Fluux, em Configurações › Impressoras, crie a impressora (ou gere um novo token) e copie o token.
-2. Rode o instalador. O app abre e pede o token: cole e clique em "Salvar o token". O 1º token liga "Abrir com o
+2. Baixe o instalador da última Release (https://github.com/WesleyNog/fluux-impressao/releases/latest) e rode. O app abre e pede o token: cole e clique em "Salvar o token". O 1º token liga "Abrir com o
    Windows".
 3. Com a impressora USB ligada, rode uma vez o atalho "Fluux Impressão - energia do USB (técnico)" no menu Iniciar e
    aceite a permissão de administrador.

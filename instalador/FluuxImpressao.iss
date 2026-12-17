@@ -2,7 +2,10 @@
 ; roda com o login do Windows (o computador do caixa fica logado). Compila no Windows com o Inno Setup 6
 ; (ISCC.exe instalador\FluuxImpressao.iss), depois do "flutter build windows --release" e do console (ver o README).
 
-#define Versao "0.1.0"
+; A versão vem do build (ISCC /DVersao=0.2.0, da tag); sem ela, a de desenvolvimento.
+#ifndef Versao
+  #define Versao "0.1.0-dev"
+#endif
 #define Nome "Fluux Impressão"
 
 [Setup]
@@ -51,7 +54,48 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: none; ValueName: "{#Nome}"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
-Filename: "{app}\FluuxImpressao.exe"; Description: "Abrir o {#Nome} agora"; Flags: nowait postinstall
+; Na atualização (silenciosa) quem reabre o agente é o DeinitializeSetup, com ou sem sucesso.
+Filename: "{app}\FluuxImpressao.exe"; Description: "Abrir o {#Nome} agora"; Flags: nowait postinstall skipifsilent
 
 ; A pasta de dados (%LOCALAPPDATA%\FluuxImpressao: o token, o log e as confirmações pendentes) fica na desinstalação
 ; de propósito: reinstalar não pede o token de novo.
+
+[Code]
+// A atualização pelo próprio agente (agente/lib/src/atualizacao/instalar.dart) roda este instalador com /VERYSILENT e
+// /REABRIR=1, e o agente fecha em seguida.
+function Reabrir(): Boolean;
+begin
+  Result := ExpandConstant('{param:REABRIR|0}') = '1';
+end;
+
+// Espera o agente fechar (até 40 s) antes de trocar os arquivos: ele termina o cupom em curso e confirma no Fluux.
+// O nome do sinal é o de agente/lib/src/atualizacao/sinal_do_windows.dart. Passado o prazo, o CloseApplications=force
+// fecha o agente à força.
+function InitializeSetup(): Boolean;
+var
+  Voltas: Integer;
+begin
+  if Reabrir() then
+  begin
+    Voltas := 0;
+    while CheckForMutexes('FluuxImpressaoAgente') and (Voltas < 80) do
+    begin
+      Sleep(500);
+      Voltas := Voltas + 1;
+    end;
+  end;
+  Result := True;
+end;
+
+// No fim, com ou sem sucesso, o agente volta: o novo, ou o antigo se a instalação não terminou. A casa nunca fica
+// sem o agente por causa de uma atualização.
+procedure DeinitializeSetup();
+var
+  Codigo: Integer;
+  App: String;
+begin
+  if not Reabrir() then Exit;
+  App := ExpandConstant('{localappdata}\Programs\FluuxImpressao\FluuxImpressao.exe');
+  if FileExists(App) then
+    Exec(App, '--minimizado --depois-da-atualizacao', '', SW_SHOWNORMAL, ewNoWait, Codigo);
+end;

@@ -45,6 +45,10 @@ class TelaDoAgente extends StatefulWidget {
     required this.mudarAbrirComOWindows,
     required this.abrirPasta,
     required this.sair,
+    this.atualizacaoInicial,
+    this.atualizacoes,
+    this.atualizarAgora,
+    this.procurarAtualizacao,
     this.agora = DateTime.now,
   });
 
@@ -60,6 +64,12 @@ class TelaDoAgente extends StatefulWidget {
   final Future<void> Function(bool ligar) mudarAbrirComOWindows;
   final VoidCallback abrirPasta;
   final Future<void> Function() sair;
+
+  /// A atualização do agente (nula nos testes antigos e onde não há serviço).
+  final EstadoDaAtualizacao? atualizacaoInicial;
+  final Stream<EstadoDaAtualizacao>? atualizacoes;
+  final Future<void> Function()? atualizarAgora;
+  final Future<void> Function()? procurarAtualizacao;
   final DateTime Function() agora;
 
   @override
@@ -68,7 +78,10 @@ class TelaDoAgente extends StatefulWidget {
 
 class TelaDoAgenteState extends State<TelaDoAgente> {
   late EstadoDoAgente _estado = widget.estadoInicial;
+  late EstadoDaAtualizacao? _atualizacao = widget.atualizacaoInicial;
   StreamSubscription<EstadoDoAgente>? _assinatura;
+  StreamSubscription<EstadoDaAtualizacao>? _assinaturaDaAtualizacao;
+  bool _avisoFechado = false;
   Timer? _relogio;
   bool? _abreComOWindows;
 
@@ -76,6 +89,7 @@ class TelaDoAgenteState extends State<TelaDoAgente> {
   void initState() {
     super.initState();
     _assinatura = widget.estados.listen((e) => setState(() => _estado = e));
+    _assinaturaDaAtualizacao = widget.atualizacoes?.listen((e) => setState(() => _atualizacao = e));
     // O "há 12 s" anda sozinho.
     _relogio = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
     _lerAbreComOWindows();
@@ -89,6 +103,7 @@ class TelaDoAgenteState extends State<TelaDoAgente> {
   @override
   void dispose() {
     _assinatura?.cancel();
+    _assinaturaDaAtualizacao?.cancel();
     _relogio?.cancel();
     super.dispose();
   }
@@ -145,6 +160,7 @@ class TelaDoAgenteState extends State<TelaDoAgente> {
                 ],
               ),
               const SizedBox(height: 16),
+              ..._avisosDaAtualizacao(),
               _CartaoDoEstado(estado: _estado, agora: agora),
               const SizedBox(height: 12),
               _CartaoDoToken(finalDoToken: widget.finalDoToken, salvar: widget.salvarToken),
@@ -191,13 +207,156 @@ class TelaDoAgenteState extends State<TelaDoAgente> {
               ),
               const SizedBox(height: 4),
               Center(child: TextButton(onPressed: confirmarSaida, child: const Text('Sair do agente'))),
-              Center(
-                child: Text('Versão $versaoDoAgente', style: const TextStyle(fontSize: 12, color: Cores.tinta4)),
+              _RodapeDaVersao(
+                atualizacao: _atualizacao,
+                agora: agora,
+                procurar: widget.procurarAtualizacao,
               ),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  List<Widget> _avisosDaAtualizacao() {
+    final a = _atualizacao;
+    if (a == null) return const [];
+    final aviso = a.aviso;
+    return [
+      if (aviso != null && !_avisoFechado) ...[
+        _Faixa(
+          fundo: aviso.startsWith('Atualizado') ? Cores.sucessoSuave : Cores.alertaSuave,
+          tinta: aviso.startsWith('Atualizado') ? Cores.sucessoTinta : Cores.alertaTinta,
+          texto: aviso,
+          fechar: () => setState(() => _avisoFechado = true),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (a.fase == FaseDaAtualizacao.pronta || a.fase == FaseDaAtualizacao.instalando) ...[
+        _CartaoDaAtualizacao(atualizacao: a, atualizarAgora: widget.atualizarAgora),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+}
+
+class _Faixa extends StatelessWidget {
+  const _Faixa({required this.fundo, required this.tinta, required this.texto, required this.fechar});
+  final Color fundo;
+  final Color tinta;
+  final String texto;
+  final VoidCallback fechar;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+        decoration: BoxDecoration(color: fundo, borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          children: [
+            Expanded(child: Text(texto, style: TextStyle(color: tinta, fontWeight: FontWeight.w600, height: 1.35))),
+            IconButton(
+              tooltip: 'Fechar',
+              onPressed: fechar,
+              icon: Icon(Icons.close, size: 18, color: tinta),
+            ),
+          ],
+        ),
+      );
+}
+
+/// A versão nova baixada e conferida: diz quando ela entra sozinha e oferece o botão.
+class _CartaoDaAtualizacao extends StatelessWidget {
+  const _CartaoDaAtualizacao({required this.atualizacao, required this.atualizarAgora});
+  final EstadoDaAtualizacao atualizacao;
+  final Future<void> Function()? atualizarAgora;
+
+  @override
+  Widget build(BuildContext context) {
+    final instalando = atualizacao.fase == FaseDaAtualizacao.instalando;
+    final erro = atualizacao.erro;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Cores.estruturaSuave,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Cores.estrutura.withValues(alpha: 0.25)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            instalando ? 'Atualizando para a versão ${atualizacao.nova}' : 'Versão ${atualizacao.nova} disponível',
+            style: const TextStyle(fontWeight: FontWeight.w600, color: Cores.estruturaSuaveTinta),
+          ),
+          const SizedBox(height: 4),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              instalando
+                  ? 'O agente fecha e volta sozinho em alguns segundos. Os cupons que chegarem esperam na fila.'
+                  : 'Ela entra sozinha quando o agente ficar 30 minutos sem imprimir. Leva uns 20 segundos, '
+                      'e o agente volta sozinho.',
+              style: const TextStyle(fontSize: 13, color: Cores.tinta2, height: 1.4),
+            ),
+          ),
+          if (erro != null && !instalando) ...[
+            const SizedBox(height: 8),
+            SelectableText(erro, style: const TextStyle(fontSize: 13, color: Cores.perigo, height: 1.4)),
+          ],
+          const SizedBox(height: 12),
+          if (instalando)
+            const LinearProgressIndicator(minHeight: 4, color: Cores.estrutura, backgroundColor: Cores.borda)
+          else
+            FilledButton(
+              onPressed: atualizarAgora == null ? null : () => atualizarAgora!(),
+              child: const Text('Atualizar agora'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Versão 0.2.0 · em dia, conferido às 14h05 · Procurar agora".
+class _RodapeDaVersao extends StatelessWidget {
+  const _RodapeDaVersao({required this.atualizacao, required this.agora, required this.procurar});
+  final EstadoDaAtualizacao? atualizacao;
+  final DateTime agora;
+  final Future<void> Function()? procurar;
+
+  @override
+  Widget build(BuildContext context) {
+    final a = atualizacao;
+    const estilo = TextStyle(fontSize: 12, color: Cores.tinta4);
+    final conferida = a?.conferidaEm;
+    final situacao = switch (a?.fase) {
+      null || FaseDaAtualizacao.desativada || FaseDaAtualizacao.aguardando => null,
+      FaseDaAtualizacao.procurando => 'procurando atualização…',
+      FaseDaAtualizacao.emDia => 'em dia${conferida == null ? '' : ', conferido ${haQuanto(conferida, agora)}'}',
+      FaseDaAtualizacao.baixando =>
+        'baixando a ${a!.nova}${a.progresso == null ? '' : ' (${(a.progresso! * 100).round()}%)'}',
+      FaseDaAtualizacao.pronta || FaseDaAtualizacao.instalando => 'versão ${a!.nova} pronta',
+      FaseDaAtualizacao.falhou => 'não consegui procurar atualização',
+    };
+    final podeProcurar = procurar != null &&
+        (a?.fase == FaseDaAtualizacao.emDia || a?.fase == FaseDaAtualizacao.falhou);
+    return Column(
+      children: [
+        Text('Versão ${a?.atual ?? versaoDoAgente}${situacao == null ? '' : ' · $situacao'}',
+            textAlign: TextAlign.center, style: estilo),
+        if (a?.fase == FaseDaAtualizacao.falhou && a?.erro != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: SelectableText(a!.erro!, textAlign: TextAlign.center, style: estilo),
+          ),
+        if (podeProcurar)
+          TextButton(
+            style: TextButton.styleFrom(textStyle: const TextStyle(fontSize: 12)),
+            onPressed: () => procurar!(),
+            child: const Text('Procurar atualização agora'),
+          ),
+      ],
     );
   }
 }

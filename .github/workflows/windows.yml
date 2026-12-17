@@ -1,5 +1,11 @@
 # O build do Windows. O Flutter e o Dart não compilam o executável do Windows a partir do Mac: este job roda os
-# testes e gera o instalador num Windows do GitHub. Dispara à mão (Actions > Windows > Run workflow) ou numa tag v*.
+# testes e gera o instalador num Windows do GitHub.
+#
+# - Numa tag (git tag v0.2.0 && git push origin v0.2.0): a versão é a da tag, e o build publica a Release com o
+#   instalador e o versao.json assinado. É de lá que os agentes instalados se atualizam sozinhos. Tag com "-"
+#   (v0.2.0-teste.1) vira pré-lançamento: nenhum agente pega.
+# - À mão (Actions > Windows > Run workflow): só o instalador para baixar, com a versão 0.0.0-teste.<n>, que se
+#   atualiza para a última versão publicada assim que puder.
 name: Windows
 
 on:
@@ -7,11 +13,29 @@ on:
   push:
     tags: ['v*']
 
+permissions:
+  contents: write
+
 jobs:
   instalador:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: A versão
+        id: versao
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $v = "0.0.0-teste.$env:GITHUB_RUN_NUMBER"
+          }
+          if ($v -cnotmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}(-[0-9A-Za-z.-]{1,30})?$') { throw "tag que não é versão: $env:GITHUB_REF_NAME" }
+          "versao=$v" >> $env:GITHUB_OUTPUT
+          "numero=$($v -replace '-.*$', '')" >> $env:GITHUB_OUTPUT
+          "previa=$(if ($v.Contains('-')) { 'sim' } else { 'nao' })" >> $env:GITHUB_OUTPUT
+          Write-Output "Versão $v"
 
       - uses: subosito/flutter-action@v2
         with:
@@ -34,19 +58,51 @@ jobs:
 
       - name: App de bandeja
         working-directory: app
-        run: flutter build windows --release
+        run: >-
+          flutter build windows --release
+          --build-name=${{ steps.versao.outputs.numero }}
+          --build-number=${{ github.run_number }}
+          --dart-define=FLUUX_VERSAO=${{ steps.versao.outputs.versao }}
 
       - name: Agente de console (diagnóstico e serviço)
         working-directory: agente
-        run: dart compile exe bin/fluux_impressao.dart -o build/FluuxImpressaoConsole.exe
+        run: >-
+          dart compile exe -DFLUUX_VERSAO=${{ steps.versao.outputs.versao }}
+          bin/fluux_impressao.dart -o build/FluuxImpressaoConsole.exe
 
       - name: Instalador
         run: |
           choco install innosetup -y --no-progress
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" instalador\FluuxImpressao.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersao=${{ steps.versao.outputs.versao }}" instalador\FluuxImpressao.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: FluuxImpressao-instalador
+          name: FluuxImpressao-instalador-${{ steps.versao.outputs.versao }}
           path: instalador/saida/*.exe
           if-no-files-found: error
+
+      # A assinatura confere com a chave pública embutida no agente antes de gravar: com o segredo errado, nada sai.
+      - name: Assinatura da versão
+        if: github.ref_type == 'tag'
+        working-directory: agente
+        env:
+          FLUUX_IMPRESSAO_CHAVE_DE_ASSINATURA: ${{ secrets.FLUUX_IMPRESSAO_CHAVE_DE_ASSINATURA }}
+        run: >-
+          dart run tool/assinar.dart ${{ steps.versao.outputs.versao }}
+          ..\instalador\saida\FluuxImpressao-instalador-${{ steps.versao.outputs.versao }}.exe
+          ..\instalador\saida\versao.json
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = '${{ steps.versao.outputs.versao }}'
+          $arquivos = @("instalador\saida\FluuxImpressao-instalador-$v.exe", 'instalador\saida\versao.json')
+          if ('${{ steps.versao.outputs.previa }}' -eq 'sim') {
+            gh release create $env:GITHUB_REF_NAME @arquivos --title "Fluux Impressão $v" --generate-notes --prerelease
+          } else {
+            gh release create $env:GITHUB_REF_NAME @arquivos --title "Fluux Impressão $v" --generate-notes --latest
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -24,6 +24,9 @@ class Arquivos {
   File get diario => _f('agente.log');
   File get acks => _f('confirmacoes-pendentes.json');
   File get trava => _f('agente.trava');
+  File get atualizacao => _f('atualizacao.json');
+  File get logDaInstalacao => _f('instalacao.log');
+  Directory get atualizacoes => Directory('${pasta.path}${Platform.pathSeparator}atualizacoes');
 }
 
 /// Um agente por computador: dois puxariam a mesma fila e confundiriam o estado. Nulo = já há outro rodando. O
