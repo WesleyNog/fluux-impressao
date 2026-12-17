@@ -66,7 +66,8 @@ void main() {
     final r = await Process.run(Platform.resolvedExecutable, ['run', 'bin/fluux_impressao.dart', '--dados', tmp.path]);
     trava!.closeSync();
     expect(r.exitCode, 3, reason: '${r.stdout}${r.stderr}');
-    expect(r.stderr, contains('Já há um agente rodando'));
+    // Só o trecho sem acento: no Windows a saída do outro processo pode vir noutra codificação.
+    expect(r.stderr, contains('um agente rodando'));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
   test('as confirmações guardadas sobrevivem ao reinício, sem repetir e com teto', () {

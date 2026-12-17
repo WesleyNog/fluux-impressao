@@ -82,10 +82,9 @@ void main() {
     });
   });
 
-  test('o USB fora do Windows avisa, sem lançar', () async {
-    final r = await TransporteSpooler('EPSON').imprimir(Uint8List(1), documento: 'x');
-    if (Platform.isWindows) return;
+  test('o USB fora do Windows avisa; no Windows, a fila que não existe vira falha, sem lançar', () async {
+    final r = await TransporteSpooler('Fluux fila que nao existe').imprimir(Uint8List(1), documento: 'x');
     expect(r.ok, isFalse);
-    expect(r.erro, contains('só funciona no Windows'));
+    if (!Platform.isWindows) expect(r.erro, contains('só funciona no Windows'));
   });
 }

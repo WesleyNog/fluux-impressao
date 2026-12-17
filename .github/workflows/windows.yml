@@ -23,14 +23,14 @@ jobs:
         run: |
           dart pub get
           dart analyze
-          dart test
+          dart test --reporter github
 
       - name: Testes do app
         working-directory: app
         run: |
           flutter pub get
           flutter analyze
-          flutter test
+          flutter test --reporter github
 
       - name: App de bandeja
         working-directory: app
