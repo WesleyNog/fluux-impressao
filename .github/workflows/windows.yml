@@ -1,0 +1,52 @@
+# O build do Windows. O Flutter e o Dart não compilam o executável do Windows a partir do Mac: este job roda os
+# testes e gera o instalador num Windows do GitHub. Dispara à mão (Actions > Windows > Run workflow) ou numa tag v*.
+name: Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.41.4
+          channel: stable
+
+      - name: Testes do agente
+        working-directory: agente
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+
+      - name: Testes do app
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+      - name: App de bandeja
+        working-directory: app
+        run: flutter build windows --release
+
+      - name: Agente de console (diagnóstico e serviço)
+        working-directory: agente
+        run: dart compile exe bin/fluux_impressao.dart -o build/FluuxImpressaoConsole.exe
+
+      - name: Instalador
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" instalador\FluuxImpressao.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FluuxImpressao-instalador
+          path: instalador/saida/*.exe
+          if-no-files-found: error

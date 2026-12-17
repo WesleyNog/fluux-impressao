@@ -1,0 +1,14 @@
+name: fluux_impressao
+description: O agente do Fluux que imprime os cupons do Clube na térmica da casa (spec clube-impressao-do-uso, IM7).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.1
+
+dependencies:
+  ffi: ^2.2.0
+
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.34.0
