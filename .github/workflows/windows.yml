@@ -62,19 +62,24 @@ jobs:
         working-directory: agente
         run: dart run tool/falhas_do_teste.dart ../teste-agente.json ../teste-app.json
 
+      # Os argumentos com "=" e "." vão entre aspas: sem elas, o PowerShell parte "-DX=0.2.0" no ponto.
       - name: App de bandeja
         working-directory: app
         run: >-
           flutter build windows --release
-          --build-name=${{ steps.versao.outputs.numero }}
-          --build-number=${{ github.run_number }}
-          --dart-define=FLUUX_VERSAO=${{ steps.versao.outputs.versao }}
+          "--build-name=${{ steps.versao.outputs.numero }}"
+          "--build-number=${{ github.run_number }}"
+          "--dart-define=FLUUX_VERSAO=${{ steps.versao.outputs.versao }}"
 
       - name: Agente de console (diagnóstico e serviço)
         working-directory: agente
-        run: >-
-          dart compile exe -DFLUUX_VERSAO=${{ steps.versao.outputs.versao }}
-          bin/fluux_impressao.dart -o build/FluuxImpressaoConsole.exe
+        run: |
+          dart compile exe "--define=FLUUX_VERSAO=${{ steps.versao.outputs.versao }}" bin/fluux_impressao.dart -o build/FluuxImpressaoConsole.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # A versão gravada no executável tem de ser a da tag, inteira.
+          $gravada = (& .\build\FluuxImpressaoConsole.exe --versao | Out-String).Trim()
+          if ($gravada -notlike '*${{ steps.versao.outputs.versao }}*') { throw "versão gravada: '$gravada'" }
+          Write-Output "Console: $gravada"
 
       - name: Instalador
         run: |
