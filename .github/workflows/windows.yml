@@ -74,6 +74,8 @@ jobs:
       - name: Agente de console (diagnóstico e serviço)
         working-directory: agente
         run: |
+          # O dart compile não cria a pasta de destino.
+          New-Item -ItemType Directory -Force build | Out-Null
           dart compile exe "--define=FLUUX_VERSAO=${{ steps.versao.outputs.versao }}" bin/fluux_impressao.dart -o build/FluuxImpressaoConsole.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # A versão gravada no executável tem de ser a da tag, inteira.
