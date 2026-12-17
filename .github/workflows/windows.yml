@@ -5,12 +5,13 @@
 #   instalador e o versao.json assinado. É de lá que os agentes instalados se atualizam sozinhos. Tag com "-"
 #   (v0.2.0-teste.1) vira pré-lançamento: nenhum agente pega.
 # - À mão (Actions > Windows > Run workflow): só o instalador para baixar, com a versão 0.0.0-teste.<n>, que se
-#   atualiza para a última versão publicada assim que puder.
+#   atualiza para a última versão publicada assim que puder. Cada push na main faz o mesmo (os testes no Windows).
 name: Windows
 
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     tags: ['v*']
 
 permissions:
@@ -47,14 +48,19 @@ jobs:
         run: |
           dart pub get
           dart analyze
-          dart test --reporter github
+          dart test --reporter github --file-reporter json:../teste-agente.json
 
       - name: Testes do app
         working-directory: app
         run: |
           flutter pub get
           flutter analyze
-          flutter test --reporter github
+          flutter test --reporter github --file-reporter json:../teste-app.json
+
+      - name: Os testes que falharam, como anotações
+        if: failure()
+        working-directory: agente
+        run: dart run tool/falhas_do_teste.dart ../teste-agente.json ../teste-app.json
 
       - name: App de bandeja
         working-directory: app

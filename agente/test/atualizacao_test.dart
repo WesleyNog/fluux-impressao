@@ -474,7 +474,8 @@ void main() {
       environment: {'FLUUX_IMPRESSAO_CHAVE_DE_ASSINATURA': base64Encode(_semente)},
     );
     expect(r.exitCode, 1, reason: '${r.stdout}${r.stderr}');
-    expect('${r.stderr}', contains('não confere'));
+    // Só o trecho sem acento: no Windows a saída do outro processo pode vir noutra codificação.
+    expect('${r.stderr}', contains('confere com a chave'));
     expect(saida.existsSync(), isFalse);
   });
 }
