@@ -27,8 +27,10 @@ redirecionamento com o token).
   - `bin/fluux_impressao.dart`: `--console` mostra o log na tela; `configurar` lê o token da entrada (nunca da linha
     de comando); `estado` mostra o `estado.json`.
 - **`app/`**: o app Flutter de bandeja, que abre com o login do Windows, roda o mesmo núcleo e mostra o estado num
-  ícone perto do relógio (azul = pronto, laranja = alguém precisa olhar, cinza = parado). Na janela: o estado, colar
-  o token, "Abrir com o Windows" e a pasta do log. Fechar a janela não para o agente.
+  ícone perto do relógio (azul = pronto, laranja = alguém precisa olhar, cinza = parado). O clique no ícone abre um
+  painel colado a ele (o estado, a impressora, o último cupom, os impressos e a versão nova), que fecha com o clique
+  fora ou o Esc; o "Abrir o Fluux Impressão" dele leva à janela, e o botão direito mostra o menu de sempre. Na
+  janela: o estado, colar o token, "Abrir com o Windows" e a pasta do log. Fechar a janela não para o agente.
 - **`instalador/`**: o Inno Setup (por usuário, sem administrador) e o `energia-usb.cmd`, que o técnico roda uma vez
   como administrador para o Windows nunca desligar o USB da impressora.
 - **`.github/workflows/windows.yml`**: testa e gera o instalador num Windows do GitHub.
@@ -83,7 +85,7 @@ agentes instalados conferem a Release mais recente ao abrir e a cada 6 h, só ac
 
 - se atualizam sozinhos quando ficam 30 min sem imprimir (sem confirmação guardada nem falha na impressora) ou logo ao
   abrir com o Windows, antes do 1º cupom;
-- ou pelo botão "Atualizar agora" (na janela e no menu do ícone).
+- ou pelo botão "Atualizar agora" (na janela, no painel e no menu do ícone).
 
 A atualização roda o instalador em silêncio: ele espera o agente fechar (até 40 s), troca os arquivos e abre o agente
 de novo, o novo, ou o antigo se a instalação não terminou. Os cupons que chegarem nesse meio tempo esperam na fila.

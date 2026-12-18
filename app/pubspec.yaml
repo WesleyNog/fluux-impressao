@@ -33,6 +33,8 @@ dependencies:
 
   tray_manager: ^0.5.3
   window_manager: ^0.5.2
+  # A área útil de cada tela, para o painel do ícone abrir colado à barra (já vinha pelo window_manager).
+  screen_retriever: ^0.2.0
   launch_at_startup: ^0.5.1
   fluux_impressao:
     path: ../agente
